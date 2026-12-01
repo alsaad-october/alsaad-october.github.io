@@ -814,9 +814,8 @@ const SHEET_RULES = [
 ];
 
 /* ---------- Reading the sheets ---------- */
-const START_DATE = new Date(2026, 10, 1);   // TRIAL: November 2026 is open as a trial month (real start: 1 December 2026)
-const TRIAL_MONTH = {y:2026, m:10};          // remove on 30 Nov after the trial data is cleared
-const isTrial = () => S.month && S.month.y===TRIAL_MONTH.y && S.month.m===TRIAL_MONTH.m;
+const START_DATE = new Date(2026, 11, 1);   // real start: 1 December 2026
+const isTrial = () => false;   // the November trial is over
 const monthStartFor = d => { const m = new Date(d.getFullYear(), d.getMonth(), 1); return m < START_DATE ? new Date(START_DATE) : m; };
 const toNum = v => { if(v==null || v==='') return 0; const t = String(v).replace(/[٠-٩]/g, c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace('٫','.').replace(/[^0-9.\-]/g,''); const n = parseFloat(t); return isNaN(n) ? 0 : n; };
 const toDate = v => { const x = String(v||'').trim(); const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(x); if(m) return new Date(+m[3], +m[2]-1, +m[1]); return dayFromIso(x.slice(0,10)); };
@@ -2088,7 +2087,7 @@ function splash(){
 })();
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* ---------- update check: when a newer version is published, offer a one-tap reload ---------- */
-const APP_VERSION = '20261128133401';
+const APP_VERSION = '20261201001135';
 async function checkForUpdate(){
   if(location.protocol!=='https:' || document.getElementById('updBar')) return;
   try{
