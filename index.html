@@ -793,10 +793,11 @@ const FILES = {
        url:'https://docs.google.com/spreadsheets/d/1OUaCd6dOTcisKgnFf0slvKtANtrKEKlwxU5ju9eXsCA/edit',
        d:'ملف خاص: أسعار الشراء والربح والخزنة. بيتقري بس لليوزر اللي معاه صلاحية الفلوس أو سعر الشرا.',
        need:u=>u.cost || u.sections.includes('money'), lockMsg:'الملف ده بيتقري بس لليوزر اللي معاه صلاحية الفلوس أو سعر الشرا.',
-       gids:{prices:0, tx:1398649563, accPrices:610},
+       gids:{prices:0, tx:1398649563, accPrices:610, partPrices:612},
        tabs:[{k:'prices', t:'أسعار الأجهزة', range:"'أسعار الأجهزة'!A1:H20000"},
              {k:'tx',     t:'الخزنة',        range:"'الخزنة'!A1:I20000"},
-             {k:'accPrices', t:'أسعار الإكسسوارات', range:"'أسعار الإكسسوارات'!A1:C1000"}]},
+             {k:'accPrices', t:'أسعار الإكسسوارات', range:"'أسعار الإكسسوارات'!A1:C1000"},
+             {k:'partPrices', t:'أسعار الرام والهارد', range:"'أسعار الرام والهارد'!A1:C60"}]},
   pay:{key:'pay', id:'159KAuOCk02CwzGMQUD4Z2lILcftpyvL1y6LnXWcQ7ZQ', title:'ALSaad October | المرتبات',
        url:'https://docs.google.com/spreadsheets/d/159KAuOCk02CwzGMQUD4Z2lILcftpyvL1y6LnXWcQ7ZQ/edit',
        d:'ملف خاص: الموظفين والخصومات والبونص.', need:u=>u.sections.includes('payroll'), lockMsg:'الملف ده بيتقري بس لليوزر اللي معاه صلاحية المرتبات.',
@@ -912,13 +913,38 @@ function normalize(raw, base){
     adapter:r.v('الشاحن'), cost:(price.get(r.v('S/N'))||{}).cost||0, suggested:(price.get(r.v('S/N'))||{}).suggested||0, noPrice:!price.has(r.v('S/N')), source:r.v('المصدر') || 'وارد جديد',
     added:toDate(r.v('تاريخ الدخول')) || new Date(d.monthStart), notes:r.v('ملاحظات') }));
   const bySn = new Map(d.devices.map(x=>[x.sn, x]));
+  // RAM / hard prices: when a laptop is sold with different RAM or hard than it had in stock,
+  // its cost moves by the price difference (parts taken out stay with us; parts added cost us).
+  const ramKey = v => { const m = String(v||'').match(/(\d+)\s*(?:GB)?/i); return m ? m[1]+'GB' : ''; };
+  const hardKey = v => String(v||'').replace(/\s+/g,' ').trim().toUpperCase();
+  const partKey = (kind, v) => kind + ':' + (kind==='R' ? ramKey(v) : hardKey(v));
+  const partPrice = new Map();
+  sheetRows(raw.partPrices).forEach(r=>{ const n = r.v('القطعة'), raw_ = r.v('سعر الشراء'); if(!n || raw_==='') return; partPrice.set(partKey(r.v('النوع')==='رام' ? 'R' : 'H', n), toNum(raw_)); });
+  const swap = (kind, from, to) => {
+    if(!from || !to || partKey(kind, from)===partKey(kind, to)) return null;
+    const pf = partPrice.get(partKey(kind, from)), pt = partPrice.get(partKey(kind, to));
+    return {kind, from, to, diff:(pf!=null && pt!=null) ? pf - pt : null};
+  };
   d.orders = sheetRows(raw.orders).filter(r=>r.v('S/N') || r.v('سعر البيع')).map(r=>{
     const sn = r.v('S/N'), dev = bySn.get(sn);
     return {id:'r'+r.row, row:r.row, sn, created:toDate(r.v('التاريخ')) || new Date(d.today), price:toNum(r.v('سعر البيع')), rep:r.v('السيلز'),
       customer:r.v('اسم العميل'), phone:r.v('التليفون'), delivery:r.v('التسليم'), address:r.v('العنوان'), deposit:toNum(r.v('ديبوزت')),
       depositMethod:r.v('طريقة الديبوزت'), remMethod:r.v('طريقة الدفع'), status:SHEET_STATUS[r.v('الحالة')] || 'confirmed', noStatus:!r.v('الحالة'),
       shipCost:toNum(r.v('مصاريف شحن علينا')), cod:isTrue(r.v('تحصيل شركة الشحن')), notes:r.v('ملاحظات'), reviewed:isTrue(r.v('اتراجع (')), ...parseStamp(r.v('اتراجع بواسطة')),
-      model:dev ? dev.model : 'جهاز مش في الستوك', cpu:dev?dev.cpu:'', ram:dev?dev.ram:'', hard:dev?dev.hard:'', cost:dev?dev.cost:0, noStock:!dev};
+      model:dev ? dev.model : 'جهاز مش في الستوك', cpu:dev?dev.cpu:'', ram:dev?dev.ram:'', hard:dev?dev.hard:'', cost:dev?dev.cost:0, noStock:!dev,
+      soldRam:r.v('الرام وقت البيع'), soldHard:r.v('الهارد وقت البيع')};
+  }).map(o=>{
+    o.devCost = o.cost; o.swaps = []; o.partAdj = 0; o.swapNoPrice = false;
+    if(!o.noStock){
+      o.swaps = [swap('R', o.ram, o.soldRam), swap('H', o.hard, o.soldHard)].filter(Boolean);
+      o.partAdj = o.swaps.reduce((t,x)=>t+(x.diff||0),0);
+      o.swapNoPrice = o.swaps.some(x=>x.diff==null);
+      o.cost = o.devCost - o.partAdj;
+      o.stockRam = o.ram; o.stockHard = o.hard;
+      if(o.soldRam) o.ram = o.soldRam;
+      if(o.soldHard) o.hard = o.soldHard;
+    }
+    return o;
   });
   // accessories ("هدايا الجهاز"): catalog, movements, and private unit costs
   const accCost = new Map(sheetRows(raw.accPrices).filter(r=>r.v('الصنف') && toNum(r.v('سعر الشراء'))>0).map(r=>[r.v('الصنف'), toNum(r.v('سعر الشراء'))]));
@@ -1104,6 +1130,7 @@ function alerts(){
   add('amber','info','إكسسوار طلع على سيريال مش في الأوردرات', (S.all||S.data).accMoves.filter(m=>m.kind==='out' && m.sn && !(S.all||S.data).orders.some(o=>o.sn===m.sn)), 'stock');
   add('amber','info','إكسسوار طلع من غير سيريال جهاز', (S.all||S.data).accMoves.filter(m=>m.kind==='out' && !m.sn), 'stock');
   if(me().cost && SYNC.parts.accPrices && SYNC.parts.accPrices.ok) add('amber','box','إكسسوارات لسه ملهاش سعر شراء في ملف الحسابات', S.data.accItems.filter(a=>a.noPrice), 'stock');
+  if(me().cost && SYNC.parts.partPrices && SYNC.parts.partPrices.ok) add('amber','box','أوردرات اتغير فيها رام أو هارد بمقاس ملوش سعر في ملف الحسابات', (S.all||S.data).orders.filter(o=>o.swapNoPrice), 'orders');
   // sheet capacity: formulas run to row 20,000. Warn admins from 80% so there is time to archive.
   if(S.all && (can('users') || can('connections'))){
     const CAP = 19999, parts = [['الأوردرات', S.all.orders.length], ['الستوك', S.all.devices.length], ['الخزنة', (S.all.tx||[]).length]];
@@ -1483,13 +1510,15 @@ function openOrder(id){
         <div><span>الديبوزت ${o.deposit?`<small>(${esc(o.depositMethod||'')})</small>`:''}</span><b class="num">${o.deposit?fmt(m.deposit):'—'}</b></div>
         <div class="tot"><span>الباقي ${m.rest?`<small>(${o.cod?'تحصيل شركة الشحن':esc(o.remMethod||'')})</small>`:''}</span><b class="num">${fmt(m.rest)}</b></div>
         ${o.shipCost?`<div><span>مصاريف شحن علينا</span><b class="num">${fmt(o.shipCost)}</b></div>`:''}
-        ${u.cost?`<div><span>سعر الشرا</span><b class="num">${dev?fmt(dev.cost):'—'}</b></div>${o.accCost?`<div><span>تكلفة الإكسسوارات</span><b class="num">${fmt(o.accCost)}</b></div>`:''}<div><span>الربح</span><b class="num trend-up">${fmt(o.price-(o.cost||0)-(o.shipCost||0)-(o.accCost||0))}</b></div>`:''}
+        ${u.cost?`<div><span>سعر الشرا</span><b class="num">${dev?fmt(dev.cost):'—'}</b></div>${o.partAdj?`<div><span>فرق الرام والهارد</span><b class="num ${o.partAdj>0?'trend-up':''}">${o.partAdj>0?'−':'+'}${fmt(Math.abs(o.partAdj))}</b></div>`:''}${o.accCost?`<div><span>تكلفة الإكسسوارات</span><b class="num">${fmt(o.accCost)}</b></div>`:''}<div><span>الربح</span><b class="num trend-up">${fmt(o.price-(o.cost||0)-(o.shipCost||0)-(o.accCost||0))}</b></div>`:''}
       </div>
       <div class="row-flex" style="margin-top:12px">${MSTATE_CHIP(m)}</div>
       ${can('money')?`<div class="sec-title">في شيت الخزنة بنفس السيريال</div>
       ${txs.length?`<div class="mini-tx">${txs.map(t=>`<div><span>${dLabel(t.t)}، ${esc(t.cat)} <small>(${esc(t.account)})</small></span><b class="num ${t.type==='in'?'amt-in':'amt-out'}">${t.type==='in'?'+':'−'}${fmt(t.amount)}</b></div>`).join('')}</div>`:`<div class="muted" style="font-size:13px">مفيش حركات متسجلة بالسيريال ده.</div>`}
       ${m.mismatch?`<div class="note warn" style="margin-top:10px">${ic('alert')}<div>المفروض يكون متسجل في الخزنة ${moneyTxt(m.expectedDirect)} (ديبوزت + باقي اتحصل مباشرة)، والمتسجل ${moneyTxt(m.inTreasury)}.</div></div>`:''}`:''}
 
+      ${o.swaps && o.swaps.length?`<div class="sec-title">اتغير في الجهاز قبل البيع</div>
+      <div class="mini-tx">${o.swaps.map(x=>`<div><span>${x.kind==='R'?'الرام':'الهارد'}: <b dir="ltr">${esc(x.from)}</b> ← <b dir="ltr">${esc(x.to)}</b></span><b class="num ${x.diff>0?'trend-up':''}">${u.cost ? (x.diff==null ? '<span class="muted">من غير سعر</span>' : (x.diff>0?'+':x.diff<0?'−':'')+fmt(Math.abs(x.diff))+' على الربح') : ''}</b></div>`).join('')}</div>`:''}
       ${o.acc && o.acc.length?`<div class="sec-title">طلع معاه</div>
       <div class="mini-tx">${o.acc.map(a=>`<div><span>${esc(a.item)} <small>(${a.gift?'هدية':'بفلوس'}${a.qty>1?`، ${a.qty} قطع`:''})</small></span><b class="num">${u.cost?(a.unit?fmt(a.qty*a.unit):'<span class="muted">من غير سعر</span>'):'×'+a.qty}</b></div>`).join('')}</div>`:''}
 
@@ -1563,6 +1592,17 @@ function accStock(){
     return {...it, inQ, outQ, left:inQ-outQ, monthGift:monthOut.filter(m=>m.gift).reduce((s,m)=>s+m.qty,0), monthPaid:monthOut.filter(m=>!m.gift).reduce((s,m)=>s+m.qty,0)};
   });
 }
+function swapCard(){
+  const u = me(), list = S.data.orders.filter(o=>o.swaps && o.swaps.length && !['cancelled'].includes(o.status));
+  if(!list.length) return '';
+  const total = list.reduce((t,o)=>t+(o.partAdj||0),0);
+  return `<div class="card mt"><div class="card-h"><h3>أجهزة اتغير فيها رام أو هارد</h3><span class="hint">${P.monthName}${u.cost && total ? `، الفرق على الربح: ${total>0?'+':'−'}${fmt(Math.abs(total))} ج.م` : ''}</span></div>
+    <div class="card-b" style="padding:0"><div class="table-wrap"><table class="sheet"><thead><tr><th>S/N</th><th>الموديل</th><th>اللي اتغير</th>${u.cost?'<th>الفرق</th>':''}</tr></thead><tbody>
+    ${list.map(o=>`<tr data-order="${o.id}"><td class="num"><b class="c-blue">${esc(o.sn)}</b></td><td>${esc(o.model)}</td>
+      <td>${o.swaps.map(x=>`${x.kind==='R'?'رام':'هارد'} <span dir="ltr">${esc(x.from)} ← ${esc(x.to)}</span>`).join('، ')}</td>
+      ${u.cost?`<td class="num">${o.swapNoPrice?'<span class="muted">من غير سعر</span>':(o.partAdj>0?'+':o.partAdj<0?'−':'')+fmt(Math.abs(o.partAdj))}</td>`:''}</tr>`).join('')}
+    </tbody></table></div></div></div>`;
+}
 function accCard(){
   const list = accStock(), u = me();
   const giftCost = S.data.orders.filter(o=>!['cancelled','returned'].includes(o.status)).reduce((s,o)=>s+(o.accCost||0),0);
@@ -1612,6 +1652,7 @@ VIEWS.stock = () => {
     </div>
     <div id="stockList">${stockTable()}</div>
   </div>
+  ${swapCard()}
   ${accCard()}`;
 };
 function stockTable(){
@@ -1872,7 +1913,7 @@ function aiOrderRow(o){
   const row = {sn:o.sn, date:isoDay(o.created), model:o.model, cpu:o.cpu, ram:o.ram, hard:o.hard, price:o.price, deposit:m.deposit, deposit_method:o.depositMethod, rest:m.rest, rest_method:o.remMethod,
     money_status:m.label, courier_cod:!!o.cod, sales_rep:o.rep, customer:o.customer, phone:o.phone, delivery:o.delivery, address:o.address, status:STATUS[o.status].short,
     days_since_order:daysSince(o.created), money_reviewed:!!o.reviewed};
-  if(me().cost){ row.cost = o.cost; row.profit = ['cancelled','returned'].includes(o.status) ? 0 : o.price - (o.cost||0) - (o.accCost||0); if(o.accCost) row.accessories_cost = o.accCost; }
+  if(me().cost){ row.cost = o.cost; row.profit = ['cancelled','returned'].includes(o.status) ? 0 : o.price - (o.cost||0) - (o.accCost||0); if(o.accCost) row.accessories_cost = o.accCost; if(o.partAdj) row.ram_hard_difference = o.partAdj; } if(o.swaps && o.swaps.length) row.changed = o.swaps.map(x=>(x.kind==='R'?'RAM ':'Hard ')+x.from+' → '+x.to).join(', ');
   return row;
 }
 function aiTools(){
@@ -2087,7 +2128,7 @@ function splash(){
 })();
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* ---------- update check: when a newer version is published, offer a one-tap reload ---------- */
-const APP_VERSION = '20261201001135';
+const APP_VERSION = '20261201021857';
 async function checkForUpdate(){
   if(location.protocol!=='https:' || document.getElementById('updBar')) return;
   try{
