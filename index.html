@@ -784,8 +784,9 @@ const FILES = {
   ops:{key:'ops', id:'12SvYaRop5AkkFXBA2RyRmy4wKlcvFDsiM7PFyb5PCT8', title:'ALSaad October | الاوردارت',
        url:'https://docs.google.com/spreadsheets/d/12SvYaRop5AkkFXBA2RyRmy4wKlcvFDsiM7PFyb5PCT8/edit',
        d:'الملف المشترك: الأوردرات والستوك من غير أسعار شراء ولا فلوس. الفريق (زي كريم) بيسجل فيه.',
-       gids:{orders:0, stock:100, accItems:110, accMoves:111},
-       tabs:[{k:'orders', t:'الأوردرات', range:"'الأوردرات'!A1:R20000"},
+       gids:{orders:0, dealer:120, stock:100, accItems:110, accMoves:111},
+       tabs:[{k:'orders', t:'الأوردرات', range:"'الأوردرات'!A1:T20000"},
+             {k:'dealer', t:'شيت الديلر', range:"'شيت الديلر'!A1:J5000"},
              {k:'stock',  t:'الستوك',    range:"'الستوك'!A1:N20000"},
              {k:'accItems', t:'الإكسسوارات',      range:"'الإكسسوارات'!A1:F1000"},
              {k:'accMoves', t:'حركة الإكسسوارات', range:"'حركة الإكسسوارات'!A1:H20000"}]},
@@ -946,6 +947,11 @@ function normalize(raw, base){
     }
     return o;
   });
+  // dealer sales ("شيت الديلر"): the device leaves stock, no customer-order money flow
+  d.dealer = sheetRows(raw.dealer).filter(r=>r.v('S/N')).map(r=>{ const sn = r.v('S/N'), dev = bySn.get(sn);
+    return {id:'dl'+r.row, row:r.row, sn, created:toDate(r.v('التاريخ')) || new Date(d.today), noDate:!toDate(r.v('التاريخ')), customer:r.v('اسم العميل'), phone:r.v('التليفون'),
+      delivery:r.v('التسليم'), address:r.v('العنوان'), adapter:r.v('الشاحن'), gpu:r.v('كارت الشاشة'), condition:r.v('حالة الجهاز'),
+      model:dev ? dev.model : 'جهاز مش في الستوك', cpu:dev?dev.cpu:'', ram:dev?dev.ram:'', hard:dev?dev.hard:'', cost:dev?dev.cost:0, noStock:!dev}; });
   // accessories ("هدايا الجهاز"): catalog, movements, and private unit costs
   const accCost = new Map(sheetRows(raw.accPrices).filter(r=>r.v('الصنف') && toNum(r.v('سعر الشراء'))>0).map(r=>[r.v('الصنف'), toNum(r.v('سعر الشراء'))]));
   d.accItems = sheetRows(raw.accItems).filter(r=>r.v('الصنف')).map(r=>({row:r.row, name:r.v('الصنف'), type:r.v('النوع') || 'أخرى', notes:r.v('ملاحظات'),
@@ -1054,9 +1060,10 @@ function stats(){
   const incoming = devices.filter(d=>d.added >= P.start).length;
   const out = orders.filter(o=>o.status!=='cancelled').length;
   const returns = by('returned');
-  const expected = opening + incoming - out + returns;
+  const dealerOut = (S.data.dealer||[]).filter(x=>!x.noStock).length;   // rows with a wrong S/N are flagged in alerts
+  const expected = opening + incoming - out - dealerOut + returns;
   const available = devices.filter(d=>d.status==='available');
-  return {opening_balance, active, todayOrders, revenue, profit, by, accounts, balance, atCourier, courierCollected, courierRemitted, pendingRest, toReview, opening, incoming, out, returns, expected, available};
+  return {opening_balance, active, todayOrders, revenue, profit, by, accounts, balance, atCourier, courierCollected, courierRemitted, pendingRest, toReview, opening, incoming, out, dealerOut, returns, expected, available};
 }
 
 /* Link devices to orders by S/N */
@@ -1076,6 +1083,7 @@ function applyMonth(){
   S.data = {...A, monthStart:start, monthEnd:end,
     orders:A.orders.filter(o=>inM(o.created)), ordersUpto:A.orders.filter(o=>upto(o.created)),
     tx:A.tx.filter(t=>inM(t.t)), txUpto:A.tx.filter(t=>upto(t.t)),
+    dealer:(A.dealer||[]).filter(x=>inM(x.created)), dealerUpto:(A.dealer||[]).filter(x=>upto(x.created)),
     devices:A.devices.filter(d=>upto(d.added)).map(d=>({...d}))};
   linkData();
 }
@@ -1095,11 +1103,13 @@ function linkData(){
     if(o.status==='delivered') return {status:'sold', order:o};
     if(o.status==='returned') return {status:'available', order:null, returned:true};
     return null; };
-  devices.forEach(d=>{ d.status='available'; d.returned=false; d.order=null; d.atStart='available'; });
-  orders.forEach(o=>{
-    const dev = devices.find(d=>d.sn===o.sn); if(!dev) return;
+  devices.forEach(d=>{ d.status='available'; d.returned=false; d.order=null; d.dealer=null; d.atStart='available'; });
+  const events = [...orders.map(o=>({t:o.created, o})), ...(S.data.dealerUpto || S.data.dealer || []).map(x=>({t:x.created, x}))].sort((a,b)=>a.t-b.t);
+  events.forEach(({o, x})=>{
+    const sn = o ? o.sn : x.sn, dev = devices.find(d=>d.sn===sn); if(!dev) return;
+    if(x){ dev.status = 'sold'; dev.order = null; dev.dealer = x; dev.returned = false; if(x.created < start) dev.atStart = 'sold'; return; }
     const r = step(dev, o); if(!r) return;
-    dev.status = r.status; dev.order = r.order; if(r.returned) dev.returned = true;
+    dev.status = r.status; dev.order = r.order; dev.dealer = null; if(r.returned) dev.returned = true;
     if(o.created < start) dev.atStart = r.status;
   });
 }
@@ -1119,6 +1129,11 @@ function alerts(){
   add('red','alert','جهاز متسجل في أكتر من أوردر', Object.values(activeBySn).filter(l=>l.length>1).flat(), 'orders');
   add('amber','info','أوردرات ناقصها بيانات (سعر، تليفون، سيلز، أو سيريال)', orders.filter(o=>!o.price || !o.phone || !o.rep || !o.sn), 'orders');
   add('amber','box','أوردرات سيريالها مش موجود في الستوك', orders.filter(o=>o.sn && o.noStock), 'orders');
+  const dl = S.data.dealer || [];
+  add('red','alert','سيريال في شيت الديلر مش موجود في الستوك', dl.filter(x=>x.noStock), 'orders');
+  const dlAll = S.data.dealerUpto || dl, dlCount = {}; dlAll.forEach(x=>dlCount[x.sn]=(dlCount[x.sn]||0)+1);
+  add('red','alert','جهاز متسجل في شيت الديلر أكتر من مرة', dl.filter(x=>dlCount[x.sn]>1), 'orders');
+  add('red','alert','جهاز متسجل في شيت الديلر وفي أوردر عميل شغال', dl.filter(x=>(S.data.ordersUpto||orders).some(o=>o.sn===x.sn && ['confirmed','shipping','delivered'].includes(o.status))), 'orders');
   if(me().review && S.all){ const old = S.all.orders.filter(o=>o.created < P.start && !o.reviewed && !(o.status==='cancelled' && !o.deposit)).sort((a,b)=>a.created-b.created);
     add('red','flag','أوردرات من شهور قبل كده فلوسها لسه متراجعتش', old, 'orders', ()=>{ S.month = monthOf(old[0].created); applyMonth(); S.orderFilter = {q:'', status:'all', day:null, review:true}; }); }
   if(me().cost && SYNC.parts.prices && SYNC.parts.prices.ok) add('amber','box','أجهزة في الستوك لسه ملهاش سعر شراء في ملف الحسابات', devices.filter(d=>d.noPrice), 'stock');
@@ -1475,7 +1490,8 @@ VIEWS.orders = () => {
       ${f.day?`<span class="filter-chip">يوم ${f.day} ${P.monthName}<button data-act="clearDay" aria-label="إلغاء فلتر اليوم">${ic('x')}</button></span>`:''}
     </div>
     <div id="ordersList">${ordersTable(filterOrders())}</div>
-  </div>`;
+  </div>
+  ${dealerCard()}`;
 };
 function filterOrders(){
   const f = S.orderFilter, q = f.q.trim().toLowerCase();
@@ -1603,6 +1619,21 @@ function swapCard(){
       ${u.cost?`<td class="num">${o.swapNoPrice?'<span class="muted">من غير سعر</span>':(o.partAdj>0?'+':o.partAdj<0?'−':'')+fmt(Math.abs(o.partAdj))}</td>`:''}</tr>`).join('')}
     </tbody></table></div></div></div>`;
 }
+function dealerCard(){
+  const u = me(), list = [...(S.data.dealer||[])].sort((a,b)=>b.created-a.created);
+  const body = !list.length ? emptyBox('box', SYNC.state==='ok' ? `مفيش أجهزة خرجت لديلر في ${P.monthName}. أي جهاز يتسجل في شيت الديلر بيتشال من الستوك لوحده.` : 'بيقرأ شيت الديلر...')
+    : `<div class="table-wrap"><table class="sheet"><thead><tr><th>التاريخ</th><th>S/N</th><th>الجهاز</th><th>اسم العميل</th><th>التليفون</th><th>التسليم</th><th>العنوان</th><th>الشاحن</th><th>كارت الشاشة</th><th>حالة الجهاز</th>${u.cost?'<th>سعر الشرا</th>':''}<th></th></tr></thead><tbody>
+      ${list.map(x=>`<tr><td class="num">${dShort(x.created)}</td><td><span class="mono sn ${x.noStock?'c-red':''}">${esc(x.sn)}</span></td>
+        <td><b>${esc(x.model)}</b>${x.noStock?'':`<div class="cell-sub" dir="ltr" style="text-align:right">${esc(x.ram)} | ${esc(x.hard)}</div>`}</td>
+        <td>${esc(x.customer)||'<span class="muted">—</span>'}</td><td class="num">${esc(x.phone)||'<span class="muted">—</span>'}</td><td>${esc(x.delivery)||'<span class="muted">—</span>'}</td>
+        <td style="white-space:normal">${esc(x.address)||'<span class="muted">—</span>'}</td><td>${esc(x.adapter)||'<span class="muted">—</span>'}</td><td dir="ltr" style="text-align:right">${esc(x.gpu)||'—'}</td>
+        <td style="white-space:normal">${esc(x.condition)||'<span class="muted">—</span>'}</td>${u.cost?`<td class="num">${x.noStock?'—':fmt(x.cost)}</td>`:''}
+        <td><a class="icon-btn sm" href="${sheetLink(FILES.ops,'dealer',x.row)}" target="_blank" rel="noopener" title="افتح السطر في الشيت" aria-label="افتح السطر في الشيت">${ic('sheet')}</a></td></tr>`).join('')}
+    </tbody></table></div>`;
+  return `<div class="card mt"><div class="card-h"><h3>أوردرات الديلر</h3><span class="hint">${list.length} جهاز في ${P.monthName}${u.cost && list.length ? `، تكلفتهم ${fmt(list.reduce((t,x)=>t+(x.cost||0),0))} ج.م` : ''}</span></div>
+    <div class="card-b" style="padding:0">${body}</div>
+    <div class="card-f"><a class="btn btn-ghost btn-sm" href="${sheetLink(FILES.ops,'dealer')}" target="_blank" rel="noopener">${ic('sheet')} افتح شيت الديلر</a></div></div>`;
+}
 function accCard(){
   const list = accStock(), u = me();
   const giftCost = S.data.orders.filter(o=>!['cancelled','returned'].includes(o.status)).reduce((s,o)=>s+(o.accCost||0),0);
@@ -1628,12 +1659,13 @@ VIEWS.stock = () => {
   const pct = expectedList.length ? found/expectedList.length*100 : 0;
   return `
   <div class="hero"><div><h2>الستوك والجرد</h2><p>رصيد أول الشهر ثابت وكل حركة بتتحسب تلقائي. العلامة الحمرا على جهاز اتباع معناها إن فلوسه لسه متراجعتش.</p></div></div>
-  <div class="card"><div class="card-h"><h3>معادلة الستوك لشهر ${P.monthName}</h3><span class="hint">من شيت الستوك وشيت الأوردرات</span></div>
+  <div class="card"><div class="card-h"><h3>معادلة الستوك لشهر ${P.monthName}</h3><span class="hint">من شيت الستوك والأوردرات وشيت الديلر</span></div>
     <div class="card-b">
       <div class="recon">
         <div><small>رصيد أول الشهر</small><b class="num">${s.opening}</b><span class="op">+</span></div>
         <div><small>وارد جديد</small><b class="num c-sky">${s.incoming}</b><span class="op">−</span></div>
-        <div><small>خرج في أوردرات</small><b class="num c-amber">${s.out}</b><span class="op">+</span></div>
+        <div><small>خرج في أوردرات</small><b class="num c-amber">${s.out}</b><span class="op">−</span></div>
+        <div><small>خرج لديلر</small><b class="num c-amber">${s.dealerOut}</b><span class="op">+</span></div>
         <div><small>مرتجعات رجعت</small><b class="num c-violet">${s.returns}</b><span class="op">=</span></div>
         <div><small>المفروض يكون موجود</small><b class="num c-blue">${s.expected}</b></div>
       </div>
@@ -1652,6 +1684,7 @@ VIEWS.stock = () => {
     </div>
     <div id="stockList">${stockTable()}</div>
   </div>
+  ${dealerCard()}
   ${swapCard()}
   ${accCard()}`;
 };
@@ -1666,7 +1699,7 @@ function stockTable(){
     <td><span class="mono sn">${esc(d.sn)}</span></td><td><b>${esc(d.model)}</b></td><td>${esc(d.cpu)}</td><td>${esc(d.ram)}</td><td dir="ltr" style="text-align:right">${esc(d.hard)}</td><td dir="ltr" style="text-align:right">${esc(d.gpu||'')}</td><td>${esc(d.condition||'')}</td><td>${esc(d.adapter||'')}</td>
     ${u.cost?`<td class="num">${fmt(d.cost)}</td>`:''}
     <td>${esc(d.source)}</td><td class="num">${dShort(d.added)}</td>
-    <td>${chip(d.status)}${d.returned?' <span class="chip s-returned plain">مرتجع</span>':''}</td></tr>`; }).join('')}
+    <td>${chip(d.status)}${d.dealer?' <span class="chip plain tone-violet">ديلر</span>':''}${d.returned?' <span class="chip s-returned plain">مرتجع</span>':''}</td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
 VIEWS_AFTER.stock = () => { document.getElementById('sq').oninput = e => { S.stockFilter.q = e.target.value; document.getElementById('stockList').innerHTML = stockTable(); }; };
@@ -2128,7 +2161,7 @@ function splash(){
 })();
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* ---------- update check: when a newer version is published, offer a one-tap reload ---------- */
-const APP_VERSION = '20261201021857';
+const APP_VERSION = '20261202214954';
 async function checkForUpdate(){
   if(location.protocol!=='https:' || document.getElementById('updBar')) return;
   try{
