@@ -785,7 +785,7 @@ const FILES = {
        url:'https://docs.google.com/spreadsheets/d/12SvYaRop5AkkFXBA2RyRmy4wKlcvFDsiM7PFyb5PCT8/edit',
        d:'الملف المشترك: الأوردرات والستوك من غير أسعار شراء ولا فلوس. الفريق (زي كريم) بيسجل فيه.',
        gids:{orders:0, dealer:120, stock:100, accItems:110, accMoves:111},
-       tabs:[{k:'orders', t:'الأوردرات', range:"'الأوردرات'!A1:T20000"},
+       tabs:[{k:'orders', t:'يوزر (الأوردرات)', range:"'يوزر'!A1:U20000"},
              {k:'dealer', t:'شيت الديلر', range:"'شيت الديلر'!A1:J5000"},
              {k:'stock',  t:'الستوك',    range:"'الستوك'!A1:N20000"},
              {k:'accItems', t:'الإكسسوارات',      range:"'الإكسسوارات'!A1:F1000"},
@@ -929,7 +929,7 @@ function normalize(raw, base){
   d.orders = sheetRows(raw.orders).filter(r=>r.v('S/N') || r.v('سعر البيع')).map(r=>{
     const sn = r.v('S/N'), dev = bySn.get(sn);
     return {id:'r'+r.row, row:r.row, sn, created:toDate(r.v('التاريخ')) || new Date(d.today), price:toNum(r.v('سعر البيع')), rep:r.v('السيلز'),
-      customer:r.v('اسم العميل'), phone:r.v('التليفون'), delivery:r.v('التسليم'), address:r.v('العنوان'), deposit:toNum(r.v('ديبوزت')),
+      customer:r.v('اسم العميل'), phone:r.v('التليفون'), delivery:r.v('التسليم'), address:r.v('العنوان'), adapter:r.v('الشاحن'), deposit:toNum(r.v('ديبوزت')),
       depositMethod:r.v('طريقة الديبوزت'), remMethod:r.v('طريقة الدفع'), status:SHEET_STATUS[r.v('الحالة')] || 'confirmed', noStatus:!r.v('الحالة'),
       shipCost:toNum(r.v('مصاريف شحن علينا')), cod:isTrue(r.v('تحصيل شركة الشحن')), notes:r.v('ملاحظات'), reviewed:isTrue(r.v('اتراجع (')), ...parseStamp(r.v('اتراجع بواسطة')),
       model:dev ? dev.model : 'جهاز مش في الستوك', cpu:dev?dev.cpu:'', ram:dev?dev.ram:'', hard:dev?dev.hard:'', cost:dev?dev.cost:0, noStock:!dev,
@@ -1539,7 +1539,7 @@ function openOrder(id){
       <div class="mini-tx">${o.acc.map(a=>`<div><span>${esc(a.item)} <small>(${a.gift?'هدية':'بفلوس'}${a.qty>1?`، ${a.qty} قطع`:''})</small></span><b class="num">${u.cost?(a.unit?fmt(a.qty*a.unit):'<span class="muted">من غير سعر</span>'):'×'+a.qty}</b></div>`).join('')}</div>`:''}
 
       <div class="sec-title">الجهاز والعميل</div>
-      <dl class="kv"><dt>المواصفات</dt><dd>${esc(o.cpu)}، ${esc(o.ram)}، <span dir="ltr">${esc(o.hard)}</span></dd><dt>العميل</dt><dd>${esc(o.customer)}</dd><dt>التليفون</dt><dd class="num">${esc(o.phone)}</dd><dt>التسليم</dt><dd>${esc(o.delivery)}، ${esc(o.address)}</dd>${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl>
+      <dl class="kv"><dt>المواصفات</dt><dd>${esc(o.cpu)}، ${esc(o.ram)}، <span dir="ltr">${esc(o.hard)}</span></dd>${o.adapter?`<dt>الشاحن</dt><dd>${esc(o.adapter)}</dd>`:''}<dt>العميل</dt><dd>${esc(o.customer)}</dd><dt>التليفون</dt><dd class="num">${esc(o.phone)}</dd><dt>التسليم</dt><dd>${esc(o.delivery)}، ${esc(o.address)}</dd>${o.notes?`<dt>ملاحظات</dt><dd>${esc(o.notes)}</dd>`:''}</dl>
 
       <div class="sec-title">المراحل</div>
       <div class="timeline">${o.status==='cancelled'?`<div class="tl done"><b>الأوردر اتأكد</b><small>${dLabel(o.created)}</small></div><div class="tl"><b style="color:var(--red)">اتلغى</b></div>`:
@@ -2161,7 +2161,7 @@ function splash(){
 })();
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* ---------- update check: when a newer version is published, offer a one-tap reload ---------- */
-const APP_VERSION = '20261202214954';
+const APP_VERSION = '20261202230129';
 async function checkForUpdate(){
   if(location.protocol!=='https:' || document.getElementById('updBar')) return;
   try{
