@@ -747,7 +747,7 @@ const ALL = SECTIONS.map(s=>s.id);
 const API_URL = '';
 const K = {token:'demo_alsaad_token', user:'demo_alsaad_user', cache:'demo_alsaad_cache_'};
 /* ---------- Demo: answers locally, never calls the server or the sheets ---------- */
-const DEMO_LOGIN = {u:'eng ahmed', p:'12345@'};
+const DEMO_LOGINS = {'eng ahmed':{p:'12345@', name:'Eng. Ahmed', first:'Ahmed', ini:'A'}, 'test':{p:'test2026', name:'Mohamed', first:'Mohamed', ini:'M'}};
 const DEMO_USER = {u:'eng ahmed', name:'Eng. Ahmed', first:'Ahmed', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, mustChange:false, color:'#8B5CF6', ini:'A'};
 function demoShiftTabs(){
   // the sample month ends "today": every date in December 2026 moves forward together
@@ -763,10 +763,12 @@ let DEMO_TABS_LIVE = null;
 async function api(action, body={}){
   await sleep(action==='data' ? 450 + Math.random()*350 : 300);
   if(action==='login'){
-    if(String(body.u||'').toLowerCase().replace(/\s+/g,' ').trim()!==DEMO_LOGIN.u || body.p!==DEMO_LOGIN.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
+    const key = String(body.u||'').toLowerCase().replace(/\s+/g,' ').trim(), L = DEMO_LOGINS[key];
+    if(!L || body.p!==L.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
+    Object.assign(DEMO_USER, {u:key, name:L.name, first:L.first, ini:L.ini});
     return {ok:true, token:'demo-'+Date.now(), user:DEMO_USER};
   }
-  if(action==='data'){ if(!DEMO_TABS_LIVE) DEMO_TABS_LIVE = demoShiftTabs(); return {ok:true, user:DEMO_USER, tabs:DEMO_TABS_LIVE}; }
+  if(action==='data'){ const su = store.get(K.user); if(su) Object.assign(DEMO_USER, {u:su.u, name:su.name, first:su.first, ini:su.ini}); if(!DEMO_TABS_LIVE) DEMO_TABS_LIVE = demoShiftTabs(); return {ok:true, user:DEMO_USER, tabs:DEMO_TABS_LIVE}; }
   if(action==='review'){
     const rows = (DEMO_TABS_LIVE||{}).orders; const r = rows && rows[body.row-1];
     if(r){ r[17] = body.val ? 'TRUE' : 'FALSE'; const d = new Date(); r[18] = body.val ? `${DEMO_USER.name}، ${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()} ${hhmm(d)}` : ''; }
