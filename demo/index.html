@@ -747,7 +747,7 @@ const ALL = SECTIONS.map(s=>s.id);
 const API_URL = '';
 const K = {token:'demo_alsaad_token', user:'demo_alsaad_user', cache:'demo_alsaad_cache_'};
 /* ---------- Demo: answers locally, never calls the server or the sheets ---------- */
-const DEMO_LOGINS = {'eng ahmed':{p:'12345@', name:'Eng. Ahmed', first:'Ahmed', ini:'A'}, 'test':{p:'test2026', name:'Mohamed', first:'Mohamed', ini:'M'}};
+const DEMO_LOGINS = {'eng ahmed':{p:'12345@', name:'Eng. Ahmed', first:'Ahmed', ini:'A'}, 'test':{p:'test2026', name:'Mohamed', first:'Mohamed', ini:'M'}, 'ma':{p:'1234', name:'Mohamed', first:'Mohamed', ini:'M'}};
 const DEMO_USER = {u:'eng ahmed', name:'Eng. Ahmed', first:'Ahmed', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, mustChange:false, color:'#8B5CF6', ini:'A'};
 function demoShiftTabs(){
   // the sample month ends "today": every date in December 2026 moves forward together
@@ -764,7 +764,7 @@ async function api(action, body={}){
   await sleep(action==='data' ? 450 + Math.random()*350 : 300);
   if(action==='login'){
     const key = String(body.u||'').toLowerCase().replace(/\s+/g,' ').trim(), L = DEMO_LOGINS[key];
-    if(!L || body.p!==L.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
+    if(!L || String(body.p||'').trim()!==L.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
     Object.assign(DEMO_USER, {u:key, name:L.name, first:L.first, ini:L.ini});
     return {ok:true, token:'demo-'+Date.now(), user:DEMO_USER};
   }
