@@ -747,8 +747,8 @@ const ALL = SECTIONS.map(s=>s.id);
 const API_URL = '';
 const K = {token:'demo_alsaad_token', user:'demo_alsaad_user', cache:'demo_alsaad_cache_'};
 /* ---------- Demo: answers locally, never calls the server or the sheets ---------- */
-const DEMO_LOGIN = {u:'dubai', p:'Alsaad2026'};
-const DEMO_USER = {u:'dubai', name:'ALSaad Dubai', first:'دبي', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, mustChange:false, color:'#8B5CF6', ini:'D'};
+const DEMO_LOGIN = {u:'eng ahmed', p:'12345@'};
+const DEMO_USER = {u:'eng ahmed', name:'Eng. Ahmed', first:'Ahmed', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, mustChange:false, color:'#8B5CF6', ini:'A'};
 function demoShiftTabs(){
   // the sample month ends "today": every date in December 2026 moves forward together
   const t = new Date(), last = window.DEMO_LAST_DAY || 16;
@@ -763,7 +763,7 @@ let DEMO_TABS_LIVE = null;
 async function api(action, body={}){
   await sleep(action==='data' ? 450 + Math.random()*350 : 300);
   if(action==='login'){
-    if(String(body.u||'').toLowerCase()!==DEMO_LOGIN.u || body.p!==DEMO_LOGIN.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
+    if(String(body.u||'').toLowerCase().replace(/\s+/g,' ').trim()!==DEMO_LOGIN.u || body.p!==DEMO_LOGIN.p) throw {code:'bad_login', message:'اسم المستخدم أو كلمة السر غلط'};
     return {ok:true, token:'demo-'+Date.now(), user:DEMO_USER};
   }
   if(action==='data'){ if(!DEMO_TABS_LIVE) DEMO_TABS_LIVE = demoShiftTabs(); return {ok:true, user:DEMO_USER, tabs:DEMO_TABS_LIVE}; }
@@ -778,7 +778,7 @@ async function api(action, body={}){
 const DEMO_USERS = [
   {u:'mahmoud', name:'Eng. Mahmoud', title:'المدير العام', sections:ALL.slice(), cost:true, review:true, active:true, lastLogin:'اليوم 10:42', color:'#1C4FD6', ini:'M'},
   {u:'mohamed', name:'Mohamed', title:'مدير التشغيل', sections:ALL.slice(), cost:true, review:true, active:true, lastLogin:'اليوم 11:15', color:'#0EA5E9', ini:'M'},
-  {u:'dubai', name:'ALSaad Dubai', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, active:true, lastLogin:'دلوقتي', color:'#8B5CF6', ini:'D'},
+  {u:'eng ahmed', name:'Eng. Ahmed', title:'إدارة الشركة', sections:ALL.slice(), cost:true, review:true, active:true, lastLogin:'دلوقتي', color:'#8B5CF6', ini:'A'},
   {u:'karim', name:'Karim', title:'مسؤول الأوردرات', sections:['dashboard','orders','shipping','stock'], cost:false, review:false, active:true, lastLogin:'اليوم 09:58', color:'#10B981', ini:'K'},
   {u:'eman', name:'Eman', title:'سيلز', sections:['orders','sales'], cost:false, review:false, active:true, lastLogin:'امبارح 21:30', color:'#F59E0B', ini:'E'},
   {u:'bingo', name:'Bingo', title:'سيلز', sections:['orders','sales'], cost:false, review:false, active:true, lastLogin:'اليوم 12:04', color:'#EF4444', ini:'B'},
